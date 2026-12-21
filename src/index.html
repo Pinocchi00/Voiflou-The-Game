@@ -1,0 +1,28 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Nacre · Dragons</title><style>/*styles*/</style></head>
+<body><canvas aria-label="Maquette 3D de dragon"></canvas>
+<header>
+ <div class="brand"><svg viewBox="0 0 42 38" width="38" height="36" fill="currentColor" aria-hidden="true"><path d="M1 1l17 10 3 6 3-6L41 1l-6 15-8 3 4 2-10 15-10-15 4-2-8-3z"/><path fill="#101423" d="M8 9l8 5 4 9-9-8zm26 0l-8 5-4 9 9-8zM17 25h8l-4 6z"/></svg>NACRE</div>
+ <nav id="views" aria-label="Angle de vue"><button aria-pressed="true">Trois-quarts</button><button aria-pressed="false">Profil</button><button aria-pressed="false">Dessus</button></nav>
+ <button id="mode">Arène locale <span>↗</span></button>
+</header>
+<main id="viewer">
+ <section id="caption"><div class="small" id="type"></div><h1>Nox</h1><p id="ability"></p></section>
+ <div id="options"><button id="fx" aria-pressed="true">Iridescence</button><button id="idle" aria-pressed="true">Animation</button>
+ <button id="run" aria-pressed="false">Course</button><button id="lunge">Dash</button><button id="bite">Attaque</button></div>
+ <div id="roster" aria-label="Choisir le dragon"></div>
+ <div id="hint">Glisser pour tourner</div>
+</main>
+<main id="game" hidden>
+ <div id="status" role="status"></div>
+ <div id="lobby">
+  <div class="small">Jeu local · 1 à 4 joueurs</div><h2>La clairière</h2>
+  <p>Appuyez sur <b>A</b> pour rejoindre, puis <b>← →</b> pour choisir.<br>Clavier 1 · <b>F</b> et ZQSD &nbsp; / &nbsp; Clavier 2 · <b>K</b> et flèches</p>
+  <div id="seats"></div>
+  <p id="padError" hidden>Accès aux manettes indisponible. Le clavier reste utilisable.</p>
+  <button id="start" disabled>Jouer</button><small>Start ou Entrée pour lancer · B pour quitter</small>
+ </div>
+ <div id="notice" hidden><h2></h2><button id="again">Rejouer</button> <button id="back">Sélection</button></div>
+ <footer>Stick · Déplacement &nbsp; / &nbsp; A · Attaque &nbsp; / &nbsp; B · Dash<span>ZQSD + F/G &nbsp; · &nbsp; Flèches + K/L</span></footer>
+</main>
+<div id="error" role="alert" hidden>Le rendu 3D est indisponible. Ouvre Nacre dans Chrome ou Edge avec l’accélération graphique activée.</div>
+<script>/*bundle*/</script></body></html>
