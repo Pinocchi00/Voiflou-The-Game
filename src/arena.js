@@ -2,8 +2,10 @@ import * as T from 'three';
 import {group,Batch,glow,stone,light,random,C,shimmer} from './volume.js';
 import {lighting} from './stage.js';
 import {breeds,dragon} from './dragon.js';
-import {obstacles,bounds} from './logic.js';
+import {obstacles,bounds,rockRadius,walk,fallTime} from './logic.js';
 import {combatEffects} from './effects.js';
+// Display scale of a dragon in the arena. The body hit by attacks is measured on this silhouette.
+export const size=.35;
 function garden(scene){
  const {x:X,z:Z}=bounds;
  const r=random(321),b=new Batch(),lit=new Batch(),pick=a=>a[Math.floor(r()*a.length)];
@@ -73,11 +75,6 @@ function garden(scene){
   for(const z of [-Z,0,Z])lantern(s*(X+.31),z,.3);
   for(const x of [-9,0,9])lantern(x,s*(Z+.28),.3);
  }
- for(let j=0;j<380;j++){
-  const x=(r()*2-1)*(X-.15),z=(r()*2-1)*(Z-.15);
-  if(Math.abs(x)<X-2&&Math.abs(z)<Z-2&&r()<.92)continue;
-  b.box(x,.035,z,.067+r()*.076,.016,.082,pick([0xc88537,0x8d5734,0xe6a751,0xa8563a]),0,r()*6);
- }
  for(let i=0;i<96;i++){
   const a=i/96*2*Math.PI;
   b.box(Math.cos(a)*1.96,.008,Math.sin(a)*1.96,.04,.01,.117,0x878478,0,-a);
@@ -114,37 +111,76 @@ function garden(scene){
     float distance2=dot(delta,delta);
     reflection+=sources[i].z*(tints[i]+power*spectrum*.47)*(.34+wet*.71)/(1.+distance2*1.82);
    }
-   outgoingLight=outgoingLight*vec3(.71,.81,1.02)*ao*(1.-.46*smoothstep(.63,1.15,border))
+   outgoingLight=outgoingLight*vec3(1.18,1.26,1.42)*ao*(1.-.46*smoothstep(.63,1.15,border))
       +tint*exp(-d*d*.51)*min(1.,.51+worldPos.y*.33)+reflection;
    #include <opaque_fragment>`);
  };
  backdrop.material=land;
  return {clock,sources};
 }
+// Loose leaves: they lie still until a dragon, a dash or a shot stirs them up.
+function litter(scene){
+ const {x:X,z:Z}=bounds,r=random(77),all=[],tints=[0xa87338,0x7d5236,0xb98a4c,0x8c4f3c].map(C);
+ while(all.length<250){
+  const x=(r()*2-1)*(X-.2),z=(r()*2-1)*(Z-.2);
+  if(Math.abs(x)<X-2&&Math.abs(z)<Z-2&&r()<.7||obstacles.some(([a,b])=>Math.hypot(x-a,z-b)<rockRadius+.15))continue;
+  all.push({x,z,y:.03,vx:0,vy:0,vz:0,turn:r()*6,tip:0,spin:0,w:.1+r()*.09,d:.09+r()*.05,awake:true});
+ }
+ const mesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),new T.MeshLambertMaterial(),all.length),o=new T.Object3D();
+ mesh.frustumCulled=false;mesh.receiveShadow=true;scene.add(mesh);
+ all.forEach((_,i)=>mesh.setColorAt(i,tints[Math.floor(r()*tints.length)]));
+ return function stir(gusts,dt){
+  let moved=false;
+  for(const [i,l] of all.entries()){
+   for(const g of gusts){
+    const u=l.x-g.x,v=l.z-g.z,d=Math.hypot(u,v);
+    if(d>g.reach||l.y>.9)continue;
+    const k=(1-d/g.reach)*Math.min(1,dt*26),out=2.1/(d+.25);
+    l.vx+=(g.vx*.55+u*out)*k;l.vz+=(g.vz*.55+v*out)*k;l.vy+=(.7+g.lift*(.4+.8*Math.random()))*k;
+    l.spin+=(Math.random()-.5)*20*k;l.awake=true;
+   }
+   if(!l.awake)continue;
+   moved=true;l.vy-=5.2*dt;
+   const drag=Math.exp(-(l.y>.04?2.1:9)*dt);l.vx*=drag;l.vz*=drag;l.vy*=Math.exp(-2.6*dt);
+   l.x+=l.vx*dt;l.y+=l.vy*dt;l.z+=l.vz*dt;l.turn+=l.spin*dt;l.tip=l.y>.04?l.tip+l.spin*.7*dt:0;
+   l.x=Math.max(.15-X,Math.min(X-.15,l.x));l.z=Math.max(.15-Z,Math.min(Z-.15,l.z));
+   for(const [a,b] of obstacles){
+    const u=l.x-a,v=l.z-b,d=Math.hypot(u,v),near=rockRadius+.12;
+    if(d<near&&d>0){l.x=a+u*near/d;l.z=b+v*near/d}
+   }
+   if(l.y<.03){l.y=.03;l.vy=0;l.spin*=Math.exp(-14*dt);l.awake=Math.hypot(l.vx,l.vz)>.02}
+   o.position.set(l.x,l.y,l.z);o.rotation.set(l.tip,l.turn,l.tip*.6);o.scale.set(l.w,.018,l.d);o.updateMatrix();mesh.setMatrixAt(i,o.matrix);
+  }
+  if(moved)mesh.instanceMatrix.needsUpdate=true;
+ };
+}
 export function arena(){
  const scene=new T.Scene();lighting(scene,true);
- const {clock,sources}=garden(scene),fx=combatEffects(scene);
+ const {clock,sources}=garden(scene),stir=litter(scene),fx=combatEffects(scene);
  const actors=breeds.map((p,id)=>{
   const d=dragon(id),g=group(scene);
-  g.add(d.root);d.root.scale.setScalar(.302);
+  g.add(d.root);d.root.scale.setScalar(size);
   // A single bright scale on the spine denotes the remaining shield.
   const shield=new Batch().box(0,0,0,.37,.18,.37,p.eye,0,.785).add(d.body,glow,false);
   shield.position.set(.03,2.52,0);
-  const flash=light(g,0,.6,0,p.magic,2.5,.7);
-  return {d,g,shield,flash};
+  return {d,g,shield};
  });
- function draw(state,t,effects){
+ /** @param dt Seconds shown since the last frame, 0 while an impact holds the picture still. */
+ function draw(state,t,effects,dt=0){
   clock.value=t;
+  const gusts=[];
   for(const [i,o] of actors.entries()){
    const p=state.players.find(v=>v.id===i);
-   o.g.visible=!!p?.hp;if(!o.g.visible)continue;
-   o.g.position.set(p.x,.02,p.z);o.g.rotation.y=p.heading;
+   o.g.visible=!!p&&(p.hp>0||p.out<fallTime);if(!o.g.visible)continue;
+   o.g.position.set(p.viewX,.02,p.viewZ);o.g.rotation.y=p.view;
    o.shield.visible=p.hp===2;
-   o.shield.scale.setScalar(p.delay>0?.68:1);
-   o.flash.visible=p.hurt>.7;o.flash.material.opacity=Math.max(0,p.hurt-.7)*3;
-   o.d.pose(t+i,p);
+   o.d.pose(t+i,p,dt);
+   const pace=p.dash?2.6:p.speed,vx=p.dash?p.dashX:p.dx,vz=p.dash?p.dashZ:p.dz;
+   if(pace>.25)gusts.push({x:p.viewX,z:p.viewZ,vx:vx*pace*walk.speed,vz:vz*pace*walk.speed,reach:p.dash?1.35:.8,lift:p.dash?5:2.2});
   }
-  fx.draw(state,t,sources,effects);
+  for(const q of state.shots)if(q.ray%3===0)gusts.push({x:q.viewX,z:q.viewZ,vx:q.dx*7,vz:q.dz*7,reach:.6,lift:2.4});
+  if(dt)stir(gusts,dt);
+  fx.draw(state,t,sources,effects,dt);
  }
- return {scene,draw};
+ return {scene,draw,fx};
 }

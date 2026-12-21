@@ -44,6 +44,7 @@ h2{font:normal 42px Georgia;letter-spacing:-.03em;margin:8px 0 16px}
 #seats button{background:none;border:0;padding:4px 8px}
 #seats strong{display:block;color:var(--tone);margin:4px 0}
 #start,#again{background:#efe8ff;color:#151121;font-weight:600}
+#buzz{display:block;margin:12px auto 0;background:none;border:0;padding:6px 12px;font-size:13px;color:#c6c8df}
 #start{min-width:200px;margin:6px auto 10px;display:block}
 #status{top:25px;justify-content:center;flex-wrap:wrap}
 #status span{padding:9px 13px;border-radius:6px;font-size:14px;background:#0d1023e8;border:1px solid var(--tone)}

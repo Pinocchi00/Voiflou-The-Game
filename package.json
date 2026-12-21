@@ -6,6 +6,7 @@
     "build": "node scripts/build.js",
     "test": "node --test tests/logic.mjs",
     "check": "tsc --allowJs --checkJs --noEmit --target es2022 --module nodenext --skipLibCheck src/logic.js",
+    "equilibre": "node scripts/equilibre.mjs",
     "preview": "npm run build && node tests/preview.mjs"
   },
   "dependencies": {
