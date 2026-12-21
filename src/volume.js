@@ -6,16 +6,22 @@ export function random(seed){
  return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
 }
 export const shimmer={value:1};
-export const skin=new T.MeshPhongMaterial({vertexColors:true,shininess:26,specular:0x151524});
-skin.onBeforeCompile=s=>{
- s.uniforms.sheenPower=shimmer;
- s.fragmentShader='uniform float sheenPower;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+// `flash` whitens a whole dragon for the instant it is hit.
+export function hide(flash={value:0}){
+ const skin=new T.MeshPhongMaterial({vertexColors:true,shininess:26,specular:0x151524});
+ skin.onBeforeCompile=s=>{
+ s.uniforms.sheenPower=shimmer;s.uniforms.flash=flash;
+ s.fragmentShader='uniform float sheenPower,flash;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
  float edge=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),2.);
  vec3 nacre=0.5+0.5*cos(vec3(0.,2.1,4.2)+normal.x*3.+normal.y*2.+vViewPosition.x*0.75+vViewPosition.y*0.48);
  outgoingLight+=sheenPower*edge*(0.01+0.12*nacre*vec3(0.65,0.65,1.3));
  outgoingLight+=vec3(.012,.012,.024)*max(0.,normal.z);
+ outgoingLight=mix(outgoingLight,vec3(1.),flash);
  #include <opaque_fragment>`);
-};
+ };
+ return skin;
+}
+export const skin=hide();
 export const stone=new T.MeshPhongMaterial({vertexColors:true,shininess:9,specular:0x0b0c14});
 const corners=[[1,1,1],[1,1,-1],[1,-1,-1],[1,-1,1],[-1,1,1],[-1,1,-1],[-1,-1,-1],[-1,-1,1]];
 const faces=[[0,3,2,1],[4,5,6,7],[0,1,5,4],[3,7,6,2],[0,4,7,3],[1,2,6,5]];

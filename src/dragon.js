@@ -1,6 +1,6 @@
 import * as T from 'three';
-import {group,Batch,glow,light,C,random} from './volume.js';
-import {castTime,dashTime,dashInterval} from './logic.js';
+import {group,Batch,glow,light,C,random,hide,skin} from './volume.js';
+import {motion} from './motion.js';
 export const breeds=[
  {name:'Nox',kind:'Nuit',skill:'Plasma',base:0x272840,crest:0x545078,chin:0x484867,membrane:0x534483,edge:0x9898cc,eye:0x8bff94,magic:0xad86ff},
  {name:'Braise',kind:'Feu',skill:'Souffle',base:0x9e3930,crest:0xe26239,chin:0xc97548,membrane:0x6d2334,edge:0xffae5b,eye:0xffdc76,magic:0xff753d},
@@ -126,56 +126,13 @@ export function dragon(index){
   b.add(link);tail.push(link);link=group(link,L,0,0);
  }
  const shade=light(root,0,.028,0,0,5,.88,true);shade.scale.y=3;
- const rest=[-.31,-.11,-.06,-.015,.09,.14,.2,.17,.14,.075,.05,.05];
- const {sin,cos,PI,exp}=Math;
- function pose(t,m={}){
-  const {speed=0,phase=0,lean=0,turn=0,delay=0,attack=0,hurt=0}=m;
-  const breath=sin(t*2.35+index),beat=sin(phase),stride=beat*speed;
-  const since=dashInterval-delay, u=Math.min(1,since/dashTime);
-  const dive=sin(PI*Math.pow(u,.74)),land=Math.max(0,since-dashTime);
-  const spring=sin(land*32)*exp(-land*14);
-  const shot=1-attack/castTime, snap=sin(PI*Math.pow(shot,.52))**2;
-  const recoil=sin(PI*2*shot)*Math.pow(1-shot,1.3);
-  const hit=Math.max(0,1-(.93-hurt)*5);
-  const bounce=-.092*speed*cos(phase*2)+.052*breath;
-  const lift=.33*dive-.18*spring+.16*hit;
-  const stretch=.19*dive-.085*spring+.045*stride;
-  body.position.set(.13*recoil+.13*hit,-.013+bounce+lift,.076*stride);
-  body.scale.set(1+stretch,1-.64*stretch-.055*snap,1-.32*stretch+.09*hit);
-  body.rotation.set(-.35*lean+.062*stride,-.08*stride,.04*breath+.055*stride+.08*recoil-.1*hit,'YXZ');
-  head.rotation.set(.22*lean,.51*turn+.073*stride+.051*sin(t*1.72),-.043*breath-.078*stride-.16*recoil+.09*dive);
-  head.position.set(-1.47+.28*recoil-.2*snap,1.98+.09*sin(t*2.35-.52)-.075*speed*sin(phase*2)-.08*dive,-.12*stride);
-  jaw.rotation.z=(index===1?.49:.34)*snap+.014*(1+breath);
-  const blink=1-.97*Math.max(0,1-Math.abs(((t+index*.47)%4.13)-2.85)/.089);
-  for(const eye of eyes)eye.scale.y=eye.isSprite?1.02*blink:blink;
-  for(const {hip,knee,foot,front,s,x} of legs){
-   // Two-link inverse kinematics. During stance the paw moves back with the ground.
-   const a=phase+(front?0:PI)+(s===1?0:PI)+(front?.14:-.14);
-   const swing=Math.max(0,sin(a)),drive=speed*(1-dive);
-   const reach=.65*cos(a)*drive+(front?-.26:.52)*dive;
-   const height=.187+.39*swing*drive+.36*dive;
-   const target=(height-body.position.y-body.rotation.z*x-body.rotation.x*(-s*.64))/body.scale.y;
-   const drop=1.29-target;
-   const bend=(front?1:-1)*Math.acos(T.MathUtils.clamp((reach**2+drop**2-.62**2-.56**2)/(2*.62*.56),-1,1));
-   hip.rotation.z=Math.atan2(reach,drop)+Math.atan2(.56*sin(bend),.62+.56*cos(bend));
-   knee.rotation.z=-bend;
-   foot.rotation.z=bend-hip.rotation.z-body.rotation.z+.35*swing*drive-.27*dive;
-  }
-  for(const {node,fan,s} of wings){
-   const flap=sin(phase*.5-.4)*speed;
-   node.rotation.set(s*(.055+.135*breath+.32*flap-.54*dive+.29*spring+.18*snap)+lean*.23,
-     s*(.09*speed+.19*dive-.08*snap),.06*breath+.08*stride);
-   fan.rotation.set(s*(.08*sin(t*2.35-.82)+.23*sin(phase*.5-1.25)*speed-.23*dive),
-    s*(.15*dive+.087*flap),-.09*flap-.1*spring);
-  }
-  tail.forEach((l,i)=>{
-   const wave=sin(phase*.5-i*.45);
-   l.rotation.y=((- .11+.045*i)*(1-.75*speed)+.064*sin(t*2.4-i*.44)+.091*speed*wave)*(1-.95*dive)
-     -.26*lean*(1-i/15);
-   l.rotation.z=rest[i]*(1-.86*dive)+.033*cos(t*2.4-i*.38)+.042*speed*sin(phase-i*.37)+.032*spring;
-  });
-  shade.material.opacity=.86-.32*dive;
- }
+ // Its own skin, so that a hit can whiten one dragon without touching the others.
+ const flash={value:0},own=hide(flash),webs=[];
+ root.traverse(o=>{
+  if(o.material===skin)o.material=own;
+  else if(o.isMesh&&o.material.isMeshPhongMaterial)webs.push(o.material);
+ });
+ const pose=motion({body,head,jaw,eyes,legs,tail,wings,shade,flash,webs},index);
  pose(0);
  return {root,pose,head,body};
 }

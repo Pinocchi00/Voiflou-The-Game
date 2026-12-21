@@ -4,12 +4,12 @@ import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||'C:/Program Files/Google/Chrome/Application/chrome.exe',args:process.env.SOFTWARE_GL?['--enable-unsafe-swiftshader','--use-angle=swiftshader']:['--enable-gpu']});
 const page=await browser.newPage({viewport:{width:1366,height:840},reducedMotion:'reduce'});
-const errors=[];
+const errors=[];page.setDefaultTimeout(8000);
 page.on('pageerror',e=>errors.push(e.message));page.on('console',m=>{if(['warning','error'].includes(m.type())&&!m.text().includes('ReadPixels'))errors.push(m.text())});
 const shot=async n=>{await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r()))));await page.screenshot({path:'dist/'+n+'.png'});console.log(n)};
 try{
 await page.addInitScript(()=>{
- window.pads=[];
+ window.pads=[];window.buzzes=[];
  Object.defineProperty(navigator,'getGamepads',{configurable:true,value:()=>window.pads});
 });
 await page.goto(pathToFileURL(process.cwd()+'/dist/Nacre.html').href);
@@ -28,13 +28,33 @@ await page.setViewportSize({width:390,height:844});await shot('Mobile');
 await page.setViewportSize({width:1366,height:840});
 await page.click('#mode');
 const pads=async (n,keys=[])=>{
- await page.evaluate(([n,keys])=>{window.pads=Array.from({length:n},(_,i)=>({connected:true,index:i,axes:[0,0],buttons:Array.from({length:16},(_,b)=>({pressed:keys.includes(b)}))}))},[n,keys]);
+ await page.evaluate(([n,keys])=>{window.pads=Array.from({length:n},(_,i)=>({connected:true,index:i,axes:[0,0],vibrationActuator:{playEffect:(type,o)=>{window.buzzes.push([i,o.duration]);return Promise.resolve()}},buttons:Array.from({length:16},(_,b)=>({pressed:keys.includes(b)}))}))},[n,keys]);
  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>r())));
 };
 await pads(3,[0]);await pads(3);assert.equal(await page.locator('#seats>div').count(),3);
 await pads(3,[9]);await pads(3);await shot('Arene');
 assert.equal(await page.locator('#status span').count(),3);
-await pads(3,[0,1]);await pads(3);await pads(2);
+await pads(3,[0]);await pads(3);
+assert.deepEqual(await page.evaluate(()=>[...new Set(buzzes.map(b=>b[0]))].sort()),[0,1,2],'chaque manette vibre avec son dragon');
+// Leaving in the middle of the action must not freeze effects behind the lobby.
+const violet=async()=>{
+ const png=(await page.screenshot()).toString('base64');
+ return page.evaluate(async data=>{
+  const image=new Image();image.src='data:image/png;base64,'+data;await image.decode();
+  const c=Object.assign(document.createElement('canvas'),{width:image.width,height:image.height}).getContext('2d');c.drawImage(image,0,0);
+  const {data:px}=c.getImageData(0,0,image.width,image.height);let n=0;
+  for(let i=0;i<px.length;i+=4)if(Math.abs(px[i]-139)<5&&Math.abs(px[i+1]-77)<5&&px[i+2]>250)n++;
+  return n;
+ },png);
+};
+await page.waitForTimeout(900);await pads(3,[0]);await pads(3);await page.waitForTimeout(150);await pads(3,[8]);await pads(3);
+await page.waitForSelector('#lobby:not([hidden])');
+assert.equal(await violet(),0,'tir figé derrière le salon');
+// Vibration switch: Enter still starts the game after a mouse click.
+await page.click('#buzz');assert.equal(await page.getAttribute('#buzz','aria-pressed'),'false');
+await page.evaluate(()=>{buzzes.length=0});await page.keyboard.press('Enter');await page.waitForSelector('#lobby',{state:'hidden',timeout:4000});
+await pads(3,[0]);await pads(3);assert.equal(await page.evaluate(()=>buzzes.length),0);
+await pads(2);
 await page.waitForSelector('#notice:not([hidden])');assert.match(await page.locator('#notice h2').textContent(),/déconnectée/);
 await page.click('#back');await pads(4,[0]);await pads(4);assert.equal(await page.locator('#seats>div').count(),4);
 await page.click('#start');await shot('Quatre');await page.keyboard.press('Escape');

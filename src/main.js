@@ -2,8 +2,8 @@ import * as T from 'three';
 import {studio} from './stage.js';
 import {dragon,breeds} from './dragon.js';
 import {shimmer} from './volume.js';
-import {match,cycle,step,tick,bounds,dashInterval,castTime} from './logic.js';
-import {arena} from './arena.js';
+import {match,cycle,step,blend,tick,bounds,castTime} from './logic.js';
+import {arena,size as dragonSize} from './arena.js';
 import {combatEffects} from './effects.js';
 
 const $=s=>document.querySelector(s),canvas=$('canvas');
@@ -17,19 +17,20 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFShadowMap;
 const camera=new T.OrthographicCamera(-1,1,1,-1,.1,95);
 const showroom=studio(),models=[],keys=new Set(),taps=new Set(),last=new Map();
 const stageEffects=new T.Group();
-stageEffects.scale.setScalar(1.7);stageEffects.position.y=.66;showroom.add(stageEffects);
+stageEffects.scale.setScalar(1/dragonSize);showroom.add(stageEffects);
 const samples=combatEffects(stageEffects),demoLights=breeds.map(()=>new T.Vector3());
 const castLight=new T.PointLight(0xffffff,0,6);showroom.add(castLight);
-let previewShot=null;
-let selected=0,angle=0,yaw=0,pitch=0,drag=null,effects=true,animate=!matchMedia('(prefers-reduced-motion: reduce)').matches;
-let level=null,state=null,seats=[],mode='viewer',elapsed=0,carry=0,previous=0,dirty=true;
+let selected=0,angle=0,yaw=0,pitch=0,drag=null,effects=true;
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let animate=!calm;
+let level=null,state=null,seats=[],mode='viewer',elapsed=0,carry=0,practice=0,previous=0,dirty=true;
 const icons=[
  'M18 1A11 11 0 1 0 30 18Q14 24 18 1M23 3L24 8 29 10 24 11 23 16 21 11 17 10 21 8Z',
  'M15 1C19 9 10 9 9 15L6 10C-2 28 17 35 23 25Q30 18 21 9L20 16Q21 9 15 1 M14 16Q23 26 15 28Q10 25 14 16',
  'M15 1H17V8L22 4 23 6 17 11V14L20 12 22 6 24 7 23 11 29 8 30 10 24 14 29 15 28 17 21 15 18 16 28 23 27 25 17 19 17 30 15 30 15 19 5 25 4 23 14 16 4 10 5 8 15 14Z',
  'M18 1L4 18H14L11 31 28 11H17L22 1Z'
 ];
-const views=[...$('#views').children];
+const views=[...$('#views').children],home=new T.Vector3();
 function aim(){
  const aspect=innerWidth/innerHeight,game=mode!=='viewer';
  const size=game?Math.max(bounds.z*2+3.1,(bounds.x*2+3.4)/aspect):Math.max(angle===0?11.2:angle===1?7.8:11.2,10.45/aspect);
@@ -37,7 +38,7 @@ function aim(){
  const tilt=game?1.062:pitch,spin=game?0:yaw;
  Object.assign(camera,{left:-size*aspect/2,right:size*aspect/2,top:size/2,bottom:-size/2});
  camera.position.set(-Math.sin(spin)*Math.cos(tilt)*31,focus+Math.sin(tilt)*31,Math.cos(spin)*Math.cos(tilt)*31);
- camera.lookAt(0,focus,0);camera.updateProjectionMatrix();dirty=true;
+ camera.lookAt(0,focus,0);camera.updateProjectionMatrix();home.copy(camera.position);dirty=true;
 }
 function resize(){
  renderer.setPixelRatio(Math.min(1.7,devicePixelRatio));renderer.setSize(innerWidth,innerHeight,false);aim();
@@ -47,9 +48,8 @@ function view(i){
  views.forEach((v,j)=>pressed(v,i===j));aim();
 }
 function choose(i){
- previewShot=null;demo.attack=demo.delay=0;
  if(models[selected])showroom.remove(models[selected].root);
- selected=i;const p=breeds[i];models[i]??=dragon(i);showroom.add(models[i].root);
+ selected=i;const p=breeds[i];models[i]??=dragon(i);showroom.add(models[i].root);rehearse();
  $('h1').textContent=p.name;$('#type').textContent='0'+(i+1)+'   /   '+p.kind;
  $('#ability').textContent=p.skill+'  ·  '+(i===0?'Dash long':'Dash');
  document.documentElement.style.setProperty('--accent',color(i));
@@ -63,29 +63,32 @@ breeds.forEach((p,i)=>{
 });
 views.forEach((v,i)=>v.onclick=()=>view(i));
 $('#fx').onclick=()=>{effects=!effects;shimmer.value=Number(effects);pressed($('#fx'),effects);dirty=true};
-const demo={phase:0,speed:0,attack:0,delay:0,hp:2,startX:3.3,startZ:0,endX:.7,endZ:0,flashX:-2,flashZ:0};
-let running=false;
+// The turntable plays the real simulation: what you see here is what you get in the arena.
+let demo=null,running=false;
+const wish={fire:false,dash:false};
+function rehearse(){
+ demo=match([selected]);demo.rocks=[];Object.assign(demo.players[0],{dx:-1,heading:0,lastHeading:0,view:0,aim:Math.PI,dashX:-1});
+ samples.clear();wish.fire=wish.dash=false;
+}
 function setAnimation(value){animate=value;pressed($('#idle'),animate);dirty=true}
 $('#idle').onclick=()=>setAnimation(!animate);
 $('#run').onclick=()=>{running=!running;pressed($('#run'),running);setAnimation(true)};
-$('#lunge').onclick=()=>{demo.delay=dashInterval;setAnimation(true)};
-$('#bite').onclick=()=>{
- demo.attack=castTime;setAnimation(true);
- previewShot=match([selected]);previewShot.players[0].dx=-1;
- step(previewShot,[{fire:true}]);
-};
-function displayMotion(){
- const age=castTime-demo.attack;
- demo.id=selected;
- demo.startX=demo.endX+Math.min(1,(dashInterval-demo.delay)*10)*2.65;
- const projectiles=previewShot?.shots??[];
- for(const q of projectiles){
-  q.travel=age*q.speed*1.35;
-  q.x=-1.93+q.dx*q.travel;q.z=q.dz*q.travel;
+$('#lunge').onclick=()=>{wish.dash=true;setAnimation(true)};
+$('#bite').onclick=()=>{wish.fire=true;setAnimation(true)};
+function displayMotion(dt){
+ const p=demo.players[0];
+ if(dt){
+  elapsed+=dt;practice+=dt;
+  while(practice>=tick){step(demo,[{x:running?-1:0,...wish}]);wish.fire=wish.dash=false;practice-=tick}
+  // Bring the dragon back to the centre and slide the ground under it instead.
+  const gone=p.x;samples.play(demo.events.splice(0));samples.shift(-gone);
+  for(const o of [p,...demo.shots]){o.x-=gone;o.lastX-=gone}
+  p.startX-=gone;p.endX-=gone;
  }
- samples.draw({players:[demo],shots:projectiles},elapsed,demoLights,effects);
+ blend(demo,1);models[selected].pose(elapsed,p,dt);
+ samples.draw(demo,elapsed,demoLights,effects,dt);
  castLight.color.setHex(breeds[selected].magic);
- castLight.position.set(-3.55,1.67,.33);castLight.intensity=10*(demo.attack/castTime)**2;
+ castLight.position.set(-3.55,1.67,.33);castLight.intensity=10*(p.attack/castTime)**2;
 }
 pressed($('#idle'),animate);choose(0);view(0);resize();addEventListener('resize',resize);
 canvas.onpointerdown=e=>{
@@ -109,7 +112,7 @@ function selectSeat(i,dir){
 }
 function lobby(){
  $('#mode').textContent='← Dragons';
- mode='lobby';state=null;$('#notice').hidden=true;$('#lobby').hidden=false;
+ mode='lobby';state=null;shake=0;level.fx.clear();$('#notice').hidden=true;$('#lobby').hidden=false;
  $('#seats').replaceChildren();$('#status').replaceChildren();
  for(const [i,s] of seats.entries()){
   const div=document.createElement('div');div.style.setProperty('--tone',color(s.id));
@@ -134,12 +137,13 @@ function toggle(){
  $('#mode').blur();aim();
 }
 function hud(){
- $('#status').innerHTML=state.players.map((p,i)=>'<span style="--tone:'+color(p.id)+'">J'+(i+1)+' · '+breeds[p.id].name+' '+(p.hp===2?'◆':p.hp?'◇':'×')+'</span>').join('');
+ $('#status').innerHTML=state.players.filter(p=>!p.target).map((p,i)=>'<span style="--tone:'+color(p.id)+'">J'+(i+1)+' · '+breeds[p.id].name+' '+(p.hp===2?'◆':p.hp?'◇':'×')+'</span>').join('');
 }
 function start(){
  if(!seats.length)return;
  pending.clear();shots.clear();
- mode='play';state=match(ids());carry=finishTime=0;$('#notice').hidden=$('#lobby').hidden=true;$('#mode').textContent='← Sélection';$('#again').hidden=false;
+ mode='play';state=match(ids(),seats.length===1);carry=finishTime=shake=0;level.fx.clear();
+ $('#notice').hidden=$('#lobby').hidden=true;$('#mode').textContent='← Sélection';$('#again').hidden=false;
  hud();aim();
 }
 function notice(msg,lost=false){
@@ -164,13 +168,14 @@ function getPads(){
 }
 function read(){
  const inputs=[],key=k=>Number(keys.has(k)||taps.has(k));
- inputs.push({key:'kb1',label:'Clavier 1',x:key('KeyD')-key('KeyA'),z:key('KeyS')-key('KeyW'),fire:key('KeyF'),dash:key('KeyG')});
- inputs.push({key:'kb2',label:'Clavier 2',x:key('ArrowRight')-key('ArrowLeft'),z:key('ArrowDown')-key('ArrowUp'),fire:key('KeyK'),dash:key('KeyL')});
+ // Eight directions only: the keyboard gets more help to aim than a stick.
+ inputs.push({key:'kb1',label:'Clavier 1',assist:.36,x:key('KeyD')-key('KeyA'),z:key('KeyS')-key('KeyW'),fire:key('KeyF'),dash:key('KeyG')});
+ inputs.push({key:'kb2',label:'Clavier 2',assist:.36,x:key('ArrowRight')-key('ArrowLeft'),z:key('ArrowDown')-key('ArrowUp'),fire:key('KeyK'),dash:key('KeyL')});
  taps.clear();
  for(const pad of getPads()){
   if(!pad?.connected)continue;
   const btn=n=>!!pad.buttons[n]?.pressed;
-  inputs.push({key:'pad'+pad.index,label:'Manette '+(pad.index+1),x:btn(14)?-1:btn(15)?1:pad.axes[0]||0,z:btn(12)?-1:btn(13)?1:pad.axes[1]||0,fire:btn(0),dash:btn(1),start:btn(9),back:btn(8)});
+  inputs.push({key:'pad'+pad.index,label:'Manette '+(pad.index+1),x:btn(14)?-1:btn(15)?1:pad.axes[0]||0,z:btn(12)?-1:btn(13)?1:pad.axes[1]||0,fire:btn(0)||btn(2),dash:btn(1)||btn(5),start:btn(9),back:btn(8)});
  }
  return inputs;
 }
@@ -205,31 +210,58 @@ function controls(){
  }
  return seats.map(s=>all.find(c=>c.key===s.key));
 }
-let finishTime=0;
+let finishTime=0,shake=0,shownTime=0,buzz=true;
+const playing=()=>mode==='play'||mode==='end';
+/** @param id Dragon whose player should feel it. */
+function rumble(id,duration,strong,weak){
+ const seat=seats.find(s=>s.id===id);
+ if(!buzz||!seat?.key.startsWith('pad'))return;
+ const pad=[...getPads()].find(p=>p?.index===Number(seat.key.slice(3)));
+ // Some pads have no motor, others refuse while the window is in the background: the game goes on.
+ pad?.vibrationActuator?.playEffect?.('dual-rumble',{duration,strongMagnitude:strong,weakMagnitude:weak})?.catch?.(()=>{});
+}
+function react(events){
+ for(const {type,id,by} of events){
+  if(type==='shot')rumble(id,...[[80,.35,.3],[400,.12,.38],[60,.1,.55],[110,.75,.3]][id]);
+  else if(type==='dash')rumble(id,60,0,.4);
+  else if(type==='shield'){rumble(id,170,.8,.6);rumble(by,70,.35,.35);shake=Math.max(shake,.55)}
+  else if(type==='out'){rumble(id,340,1,.8);rumble(by,150,.65,.5);shake=1}
+ }
+ level.fx.play(events);
+}
+// Give Enter back to the game after a mouse click, keep the focus for keyboard users.
+$('#buzz').onclick=e=>{if(e.detail)$('#buzz').blur();buzz=!buzz;pressed($('#buzz'),buzz);$('#buzz').textContent='Vibrations · '+(buzz?'oui':'non')};
 function frame(ms){
  const dt=Math.min(.09,(ms-previous)*.001);previous=ms;const inputs=controls();
  if(mode==='viewer'){
-  if(animate){
-   elapsed+=dt;demo.phase+=dt*22*demo.speed;
-   demo.speed+=(Number(running)-demo.speed)*(1-Math.exp(-dt*18));
-   demo.delay=Math.max(0,demo.delay-dt);demo.attack=Math.max(0,demo.attack-dt);
-  }
-  if(demo.attack<=0)previewShot=null;
-  if(dirty||animate){models[selected].pose(elapsed,demo);displayMotion();renderer.render(showroom,camera)}
- }else if(dirty||mode==='play'){
-  if(mode==='play'){
-   carry+=dt;const health=state.players.map(p=>p.hp);
-   while(carry>=tick){step(state,inputs.map(c=>({...c,fire:c.fire||shots.has(c.key),dash:pending.has(c.key)})));carry-=tick;pending.clear();shots.clear()}
+  if(dirty||animate){displayMotion(animate?dt:0);renderer.render(showroom,camera)}
+ }else if(dirty||playing()){
+  let shown=0;
+  if(playing()){
+   // The last blow plays in slow motion, then the winner keeps control until the result appears.
+   const rate=state.winner!==-2&&finishTime<.5?.4:1,health=state.players.map(p=>p.hp);
+   carry+=dt*rate;shown=state.freeze?0:dt*rate;
+   while(carry>=tick){
+    step(state,mode==='end'?[]:inputs.map(c=>({...c,fire:c.fire||shots.has(c.key),dash:pending.has(c.key)})));
+    carry-=tick;pending.clear();shots.clear();
+   }
    if(state.players.some((p,i)=>p.hp!==health[i]))hud();
-   if(state.winner!==-2){
+   if(state.winner===-2)finishTime=0;
+   else if(mode==='play'){
     finishTime+=dt;
-    for(const hit of state.hits)hit.age+=dt;
-    for(const p of state.players){p.speed*=Math.exp(-dt*18);p.delay=Math.max(0,p.delay-dt);p.attack=Math.max(0,p.attack-dt)}
-    state.shots.length=0;
-    if(finishTime>=.42)notice(state.winner===-1?'Égalité':breeds[state.winner].name+' gagne !');
-   }else finishTime=0;
+    if(finishTime>=1.25)notice(state.winner===-1?'Égalité':breeds[state.winner].name+' gagne !');
+   }
   }
-  level.draw(state??{players:[],shots:[]},state?state.time+finishTime:0,effects);renderer.render(level.scene,camera);
+  shownTime+=shown;
+  if(state){react(state.events.splice(0));blend(state,playing()?carry/tick:1)}
+  level.draw(state??{players:[],shots:[]},shownTime,effects,shown);
+  camera.position.copy(home);
+  if(shake>.01&&!calm){
+   const s=.17*shake*shake;
+   camera.position.x+=s*Math.sin(ms*.081);camera.position.z+=s*Math.sin(ms*.107+1.3);
+  }
+  shake*=Math.exp(-dt*9);
+  renderer.render(level.scene,camera);
  }
  dirty=false;requestAnimationFrame(frame);
 }
